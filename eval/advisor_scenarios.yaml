@@ -1,4 +1,4 @@
-# The four report scenarios, run through the real advisor (harness/advisor.py).
+# Advisor scenarios, run through the real advisor (harness/advisor.py).
 # `request.text` is what the student types; `request.constraints` is the same request
 # written as a RepairRequest, used to score the answer and to get the solver's minimum.
 # Placement ids are course codes without spaces, lowercased (cs4701).
@@ -288,3 +288,250 @@
     constraints: {add: [{course: CS 4110}]}
   expected:
     outcome: feasible
+
+# Arts & Sciences (B.A.). The history is the one in scenarios.yaml: the B.A. math (MATH
+# 1110, 1120, 2210), both writing seminars, the language done with SPAN 2090, and nine of
+# the ten distribution categories. Through Fall '26 that's 71 credits, so the starter plan
+# carries exactly the 49 left for the 120-credit total across the last three terms (17, 17
+# and 15). That makes credit caps easy to check by hand: three terms at the 18-credit
+# limit hold 54, and anything that leaves less than 49 of room can't work.
+
+- id: as-adv-1-spring-cap-12
+  program: cs-as
+  catalog_year: 2024-25
+  entering: FA24
+  graduating: SP28
+  current: FA26
+  history: &as_history
+    FA24: [CS 1110, MATH 1110, ENGL 1105, ECON 1110]
+    SP25: [CS 2110, MATH 1120, ENGL 1111, PHIL 1100]
+    FA25: [CS 2800, MATH 2210, SPAN 2090, ARTH 1100]
+    SP26: [CS 3110, CS 3780, CHEM 2070, BIOEE 1610]
+    FA26: [CS 4820, CS 4320, GOVT 1503, PMA 2300]
+  plan: &as_plan
+    SP27: [CS 3410, CS 4740]
+    FA27: [CS 4701]
+    SP28: [CS 4410]
+  request:
+    text: Can you make Spring '27 12 credits at most?
+    constraints: {term_caps: {SP27: 12}}
+  expected:
+    outcome: infeasible
+    notes: >-
+      49 credits are still needed for 120. With Spring '27 at 12 and the other two terms
+      at the 18-credit limit there's room for 48, one short.
+
+- id: as-adv-2-spring-cap-15
+  split: heldout
+  program: cs-as
+  catalog_year: 2024-25
+  entering: FA24
+  graduating: SP28
+  current: FA26
+  history: *as_history
+  plan: *as_plan
+  request:
+    text: Keep Spring '27 at 15 credits or less.
+    constraints: {term_caps: {SP27: 15}}
+  expected:
+    outcome: feasible
+    notes: >-
+      15 + 18 + 18 = 51 credits of room for the 49 needed. Spring '27 can hand a 3-credit
+      slot to Spring '28 (15 to 18), and nothing in Spring '27 is a prerequisite that has to
+      stay there: CS 3410 only has to come before CS 4410 in Spring '28.
+
+- id: as-adv-3-graduate-early
+  program: cs-as
+  catalog_year: 2024-25
+  entering: FA24
+  graduating: SP28
+  current: FA26
+  history: *as_history
+  plan: *as_plan
+  request:
+    text: Can I graduate a semester early, in Fall '27?
+    constraints: {graduate_by: FA27}
+  expected:
+    outcome: infeasible
+    notes: The 49 credits left for 120 don't fit in two terms of at most 18.
+
+- id: as-adv-4-practicum-into-spring
+  program: cs-as
+  catalog_year: 2024-25
+  entering: FA24
+  graduating: SP28
+  current: FA26
+  history: *as_history
+  plan: *as_plan
+  request:
+    text: Move CS 4701 to Spring '27, but keep that semester at 15 credits or less.
+    constraints: {move: {cs4701: SP27}, term_caps: {SP27: 15}}
+  expected:
+    outcome: feasible
+    notes: >-
+      CS 4701's prerequisite (CS 3780) is done and it runs every term. Spring '27 goes from
+      17 to 19 with it, so 4 or more credits move out: a 3-credit slot to Fall '27 (17 - 2 +
+      3 = 18) and one to Spring '28 (15 + 3 = 18) leaves Spring '27 at 13. CS 3410 can stay
+      put, ahead of CS 4410.
+
+- id: as-adv-5-add-ml
+  split: heldout
+  program: cs-as
+  catalog_year: 2024-25
+  entering: FA24
+  graduating: SP28
+  current: FA26
+  history: *as_history
+  plan: *as_plan
+  request:
+    text: Add CS 4780 in Spring '28.
+    constraints: {add: [{course: CS 4780, term: SP28}]}
+  expected:
+    outcome: infeasible
+    notes: >-
+      CS 4780 needs MATH 1920 and MATH 2940 (the Engineering math) plus a probability
+      course (BTRY 3080, ECON 3130, MATH 4710 or ENGRD 2700). MATH 1120 and MATH 2210 don't
+      stand in for the first two, and there's no probability course in the history. It
+      also overlaps CS 3780, which is already taken.
+
+- id: as-adv-6-add-wrong-season
+  program: cs-as
+  catalog_year: 2024-25
+  entering: FA24
+  graduating: SP28
+  current: FA26
+  history: *as_history
+  plan: *as_plan
+  request:
+    text: Add CS 4787 in Spring '28.
+    constraints: {add: [{course: CS 4787, term: SP28}]}
+  expected:
+    outcome: infeasible
+    notes: CS 4787 has only run in fall.
+
+- id: as-adv-7-add-in-fall
+  program: cs-as
+  catalog_year: 2024-25
+  entering: FA24
+  graduating: SP28
+  current: FA26
+  history: *as_history
+  plan: *as_plan
+  request:
+    text: Add CS 4787 in Fall '27.
+    constraints: {add: [{course: CS 4787, term: FA27}]}
+  expected:
+    outcome: feasible
+    notes: >-
+      It runs in fall and needs CS 3780 and CS 2110, both done. At 4 credits it can take
+      the place of Fall '27's 3-credit technical elective slot, which puts the term at 18.
+
+- id: as-adv-8-avoid-practicum
+  split: heldout
+  program: cs-as
+  catalog_year: 2024-25
+  entering: FA24
+  graduating: SP28
+  current: FA26
+  history: *as_history
+  plan: *as_plan
+  request:
+    text: I don't want to take CS 4701.
+    constraints: {avoid_courses: [CS 4701]}
+  expected:
+    outcome: feasible
+    notes: >-
+      CS 4740, already in Spring '27, is on the A&S practicum list, so it can cover the
+      practicum instead. The 4000+ elective it was counting for then needs an open slot,
+      which fits in Fall '27 where CS 4701 was (17 - 2 + 3 = 18 credits).
+
+- id: as-adv-9-keep-and-cap
+  program: cs-as
+  catalog_year: 2024-25
+  entering: FA24
+  graduating: SP28
+  current: FA26
+  history: *as_history
+  plan: *as_plan
+  request:
+    text: Keep CS 4410 in Spring '28, but make that semester 12 credits max.
+    constraints: {keep: [cs4410], term_caps: {SP28: 12}}
+  expected:
+    outcome: infeasible
+    notes: >-
+      18 + 18 + 12 = 48 credits of room for the 49 still needed, so Spring '28 can't drop
+      to 12 whatever else moves.
+
+- id: as-adv-10-fix-prereqs
+  split: heldout
+  program: cs-as
+  catalog_year: 2024-25
+  entering: FA24
+  graduating: SP28
+  current: FA26
+  history: *as_history
+  plan:
+    SP27: [CS 4410, CS 4740]
+    FA27: [CS 4701]
+    SP28: [CS 3410]
+  request:
+    text: Something looks wrong with my plan. Can you fix it?
+    constraints: {}
+  expected:
+    outcome: feasible
+    notes: >-
+      CS 4410 is planned in Spring '27, before CS 3410, which it needs. Swapping the two
+      fixes it: both run every term and are the same size apart from one credit.
+
+- id: as-adv-11-impossible-move
+  program: cs-as
+  catalog_year: 2024-25
+  entering: FA24
+  graduating: SP28
+  current: FA26
+  history: *as_history
+  plan: *as_plan
+  request:
+    text: Move CS 4410 to Spring '27.
+    constraints: {move: {cs4410: SP27}}
+  expected:
+    outcome: infeasible
+    notes: >-
+      CS 4410 needs CS 3410 (or CS 3420, which needs ECE/ENGRD 2300) in an earlier term,
+      and Spring '27 is the first term left.
+
+- id: as-adv-12-lighter-fall
+  split: heldout
+  program: cs-as
+  catalog_year: 2024-25
+  entering: FA24
+  graduating: SP28
+  current: FA26
+  history: *as_history
+  plan: *as_plan
+  request:
+    text: Make Fall '27 lighter.
+    constraints: {lighter_terms: [FA27], term_caps: {FA27: 15}}
+  expected:
+    outcome: feasible
+    notes: >-
+      Fall '27 starts at 17. A 3-credit slot can go to Spring '28 (15 to 18), leaving Fall
+      '27 at 14. Scored as Fall '27 ending lighter; the cap gives the solver's minimum.
+
+- id: as-adv-13-drop-with-replacement
+  program: cs-as
+  catalog_year: 2024-25
+  entering: FA24
+  graduating: SP28
+  current: FA26
+  history: *as_history
+  plan: *as_plan
+  request:
+    text: Drop CS 4740 from my plan; I'll pick a different elective later.
+    constraints: {remove: [cs4740]}
+  expected:
+    outcome: feasible
+    notes: >-
+      CS 4740 is one of the two 4000+ electives (CS 4320 is the other) and nothing needs it
+      as a prerequisite. An open 4000+ elective slot takes its place, and Fall '27 and
+      Spring '28 have room for it and for anything else CS 4740 was counting toward.

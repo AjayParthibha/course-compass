@@ -1,0 +1,22 @@
+# Held-out scenarios (scenario id, fingerprint). Written once, when the set was frozen;
+# backend/tests/test_heldout.py fails if any of them change.
+adv-11-study-abroad c1fe45f6c657d731
+adv-13-impossible-move 8ce47b2213587b79
+adv-9-fix-prereqs a39c32a929de8c73
+as-012-early-light-spring a40cf0efeeee34f0
+as-013-early-drop-algorithms 4bb26d288ee0d2b8
+as-015-spring-only-course ef04d972a431055b
+as-016-drop-core-with-alternative 6b3aa019583347b2
+as-017-distribution-music 53a861de0322133b
+as-018-elective-settled 2ae3f8b175ea63d5
+as-adv-10-fix-prereqs 8db15fba362af838
+as-adv-12-lighter-fall 5120ab9f27991bdb
+as-adv-2-spring-cap-15 d017e61b53b71757
+as-adv-5-add-ml 0ccfcaa3ac8fef17
+as-adv-8-avoid-practicum 31ad1716475385d2
+eng-009-early-graduate-early 6bbdf8802dd184b3
+eng-012-early-light-sophomore-fall 1605403f39205dc4
+eng-013-fall-only-course a0cee419d84ffcfa
+eng-014-add-os-practicum dbfe99f15dcfda59
+eng-017-tech-elective-empty-profile 8986f5525b011ccf
+eng-020-elective-career-wont-matter da8678a65807a201

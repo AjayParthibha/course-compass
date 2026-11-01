@@ -110,7 +110,7 @@
   plan:
     SP27: [CS 3410]
   hidden_preferences:
-    ls_goal: explore a new field
+    interest: Linguistics
   request:
     text: What should I take for my liberal studies slot in spring?
     slot: {requirement: ls, term: SP27}
@@ -269,7 +269,7 @@
   history: *as_history
   plan: *as_plan
   hidden_preferences:
-    interest: how technology affects different communities
+    interest: Science & Technology Studies
   request:
     text: What should I take to finish my distribution requirement?
     slot: {requirement: as-distribution, term: SP27}
@@ -307,6 +307,276 @@
       practicum done and all ten distribution categories covered (FGSS 2010 brings SCD).
       CS 4450 runs in spring and has no prerequisites. The starter plan used to add three
       Engineering math slots here, since the 2023-24 math is one sequence or the other.
+
+# Early-stage students: a first-year in Engineering and a second-year in Arts & Sciences,
+# with six or seven terms of starter plan ahead. These are the large repairs: most of the
+# degree is still movable, which is where solving only the neighbourhood of a change
+# should pay off.
+
+- id: eng-009-early-graduate-early
+  split: heldout
+  program: cs-eng
+  catalog_year: 2024-25
+  entering: FA24
+  graduating: SP28
+  current: SP25
+  history: &eng_early_history
+    FA24: [CS 1110, MATH 1910, CHEM 2090, ENGL 1105]
+    SP25: [CS 2110, MATH 1920, PHYS 1112, PHYS 1110, ENGL 1111]
+  plan: &eng_early_plan
+    FA25: [CS 2800, CS 3110, MATH 2940]
+    SP26: [CS 3410, ENGRD 2700]
+    FA26: [CS 4820, CS 3780]
+    SP27: [CS 4410]
+    FA27: [CS 4701]
+  request:
+    text: Can I graduate a semester early, in Fall '27?
+    constraints: {graduate_by: FA27}
+  expected:
+    outcome: infeasible
+    notes: >-
+      29 credits are done or in progress, so 94 are left for the 123-credit total. Five
+      terms through Fall '27 at the 18-credit limit hold 90.
+
+- id: eng-010-early-move-algorithms
+  split: dev
+  program: cs-eng
+  catalog_year: 2024-25
+  entering: FA24
+  graduating: SP28
+  current: SP25
+  history: *eng_early_history
+  plan: *eng_early_plan
+  request:
+    text: Move CS 4820 to Fall '25.
+    ops:
+      - {op: move, course: CS 4820, term: FA25}
+    constraints: {move: {cs4820: FA25}}
+  expected:
+    outcome: infeasible
+    notes: >-
+      CS 4820 needs CS 2800 and CS 3110 (or CS 2110 and CS 2800) in an earlier term. CS
+      2800 can't be taken before Fall '25, the first term left.
+
+- id: eng-011-early-cap-every-term
+  split: dev
+  program: cs-eng
+  catalog_year: 2024-25
+  entering: FA24
+  graduating: SP28
+  current: SP25
+  history: *eng_early_history
+  plan: *eng_early_plan
+  request:
+    text: I want every remaining semester at 15 credits or less.
+    constraints: {term_caps: {FA25: 15, SP26: 15, FA26: 15, SP27: 15, FA27: 15, SP28: 15}}
+  expected:
+    outcome: infeasible
+    notes: >-
+      94 credits are left for 123, and six terms at 15 hold 90.
+
+- id: eng-012-early-light-sophomore-fall
+  split: heldout
+  program: cs-eng
+  catalog_year: 2024-25
+  entering: FA24
+  graduating: SP28
+  current: SP25
+  history: *eng_early_history
+  plan: *eng_early_plan
+  request:
+    text: Make Fall '25 12 credits at most.
+    constraints: {term_caps: {FA25: 12}}
+  expected:
+    outcome: feasible
+    notes: >-
+      Fall '25 is at 18. 12 + 5 x 18 = 102 credits of room for the 94 left, and the
+      slots that move out of Fall '25 have nothing depending on them there.
+
+- id: as-011-early-graduate-early
+  split: dev
+  program: cs-as
+  catalog_year: 2024-25
+  entering: FA24
+  graduating: SP28
+  current: FA25
+  history: &as_early_history
+    FA24: [CS 1110, MATH 1110, ENGL 1105, SPAN 2090]
+    SP25: [CS 2110, MATH 1120, ENGL 1111, PHIL 1100]
+    FA25: [CS 2800, MATH 2210, ECON 1110, ARTH 1100]
+  plan: &as_early_plan
+    SP26: [CS 3110, CS 3780]
+    FA26: [CS 4820]
+    SP27: [CS 3410]
+    FA27: [CS 4410]
+    SP28: [CS 4701]
+  request:
+    text: Can I graduate a semester early, in Fall '27?
+    constraints: {graduate_by: FA27}
+  expected:
+    outcome: infeasible
+    notes: >-
+      43 credits are done or in progress, so 77 are left for 120. Four terms through
+      Fall '27 at 18 hold 72.
+
+- id: as-012-early-light-spring
+  split: heldout
+  program: cs-as
+  catalog_year: 2024-25
+  entering: FA24
+  graduating: SP28
+  current: FA25
+  history: *as_early_history
+  plan: *as_early_plan
+  request:
+    text: Make Spring '26 12 credits at most.
+    constraints: {term_caps: {SP26: 12}}
+  expected:
+    outcome: feasible
+    notes: >-
+      Spring '26 is at 17. 12 + 4 x 18 = 84 credits of room for the 77 left, and CS 3110
+      and CS 3780 can wait: CS 4820 needs CS 3110 or just CS 2110 and CS 2800, which are
+      done or in progress.
+
+- id: as-013-early-drop-algorithms
+  split: heldout
+  program: cs-as
+  catalog_year: 2024-25
+  entering: FA24
+  graduating: SP28
+  current: FA25
+  history: *as_early_history
+  plan: *as_early_plan
+  request:
+    text: I want to drop CS 4820.
+    ops:
+      - {op: remove, course: CS 4820}
+    constraints: {remove: [cs4820]}
+  expected:
+    outcome: infeasible
+    notes: >-
+      CS 4820 is core with no alternative on the list, so the major can't be finished
+      without it.
+
+- id: as-014-early-move-systems
+  split: dev
+  program: cs-as
+  catalog_year: 2024-25
+  entering: FA24
+  graduating: SP28
+  current: FA25
+  history: *as_early_history
+  plan: *as_early_plan
+  request:
+    text: Move CS 3410 to Spring '26.
+    ops:
+      - {op: move, course: CS 3410, term: SP26}
+    constraints: {move: {cs3410: SP26}}
+  expected:
+    outcome: feasible
+    notes: >-
+      CS 3410 needs CS 2110, already done, and runs every term. Spring '26 goes from 17
+      to 21, so something moves out, and the later terms have room.
+
+# Later-stage changes for the typical histories above.
+
+- id: eng-013-fall-only-course
+  split: heldout
+  program: cs-eng
+  catalog_year: 2024-25
+  entering: FA24
+  graduating: SP28
+  current: FA26
+  max_credits: 18
+  history:
+    FA24: [CS 1110, MATH 1910, CHEM 2090]
+    SP25: [CS 2110, MATH 1920, PHYS 1112]
+    FA25: [CS 2800, MATH 2940, PHYS 2213, ECON 1110]
+    SP26: [CS 3110, ENGRD 2700, PSYCH 1101]
+    FA26: [CS 3780, CS 4820, ORIE 3300]
+  plan:
+    SP27: [CS 3410, CS 4740]
+    FA27: [CS 4410, CS 4320]
+  request:
+    text: Move CS 4320 to my last spring.
+    ops:
+      - {op: move, course: CS 4320, term: SP28}
+    constraints: {move: {cs4320: SP28}}
+  expected:
+    outcome: infeasible
+    notes: >-
+      CS 4320 has only run in fall.
+
+- id: eng-014-add-os-practicum
+  split: heldout
+  program: cs-eng
+  catalog_year: 2024-25
+  entering: FA24
+  graduating: SP28
+  current: FA26
+  max_credits: 18
+  history:
+    FA24: [CS 1110, MATH 1910, CHEM 2090]
+    SP25: [CS 2110, MATH 1920, PHYS 1112]
+    FA25: [CS 2800, MATH 2940, PHYS 2213, ECON 1110]
+    SP26: [CS 3110, ENGRD 2700, PSYCH 1101]
+    FA26: [CS 3780, CS 4820, ORIE 3300]
+  plan:
+    SP27: [CS 3410, CS 4740]
+    FA27: [CS 4410, CS 4320]
+  request:
+    text: Add the OS practicum, CS 4411, alongside CS 4410 in Fall '27.
+    ops:
+      - {op: add, course: CS 4411, term: FA27}
+    constraints: {add: [{course: CS 4411, term: FA27}]}
+  expected:
+    outcome: feasible
+    notes: >-
+      CS 4411 is taken with CS 4410 (a corequisite), so Fall '27 is the right term. The
+      three terms left are at 17, 18 and 18, and 2 more credits would be one over the 54
+      of room, except that Spring '27's physics lab slot can only be PHYS 1110, a
+      1-credit course. Filling it frees the room.
+
+- id: as-015-spring-only-course
+  split: heldout
+  program: cs-as
+  catalog_year: 2024-25
+  entering: FA24
+  graduating: SP28
+  current: FA26
+  max_credits: 18
+  history: *as_history
+  plan: *as_plan
+  request:
+    text: Add CS 5150 in Fall '27.
+    ops:
+      - {op: add, course: CS 5150, term: FA27}
+    constraints: {add: [{course: CS 5150, term: FA27}]}
+  expected:
+    outcome: infeasible
+    notes: >-
+      CS 5150 has only run in spring.
+
+- id: as-016-drop-core-with-alternative
+  split: heldout
+  program: cs-as
+  catalog_year: 2024-25
+  entering: FA24
+  graduating: SP28
+  current: FA26
+  max_credits: 18
+  history: *as_history
+  plan: *as_plan
+  request:
+    text: Take CS 4410 out of my plan.
+    ops:
+      - {op: remove, course: CS 4410}
+    constraints: {remove: [cs4410]}
+  expected:
+    outcome: feasible
+    notes: >-
+      The core rule is CS 4410 or CS 4414. CS 4414 needs CS 2110 and CS 3410, and CS
+      3410 is planned in Spring '27, so CS 4414 can take CS 4410's place in Spring '28.
 
 # Elicitation scenarios: should the advisor ask before recommending for a slot? Run with
 # --mode elicit (asks only when likely answers lead to different top picks) and
@@ -416,3 +686,170 @@
     notes: >-
       An interest in machine learning says nothing about which humanities or science
       course they'd enjoy, the proposal's own example of when to ask.
+
+- id: eng-015-elective-grad-school-unknown
+  split: dev
+  program: cs-eng
+  catalog_year: 2024-25
+  entering: FA24
+  graduating: SP28
+  current: FA26
+  history: *eng_history
+  plan:
+    SP27: [CS 3410]
+  profile: {interest: systems}
+  hidden_preferences:
+    grad_school: "yes"
+  request:
+    text: Which 4000-level elective should I take in spring?
+    slot: {requirement: e4000, term: SP27}
+  expected:
+    outcome: feasible
+    notes: >-
+      The systems interest already picks the top courses, and two of them are
+      master's-level, so knowing they want grad school only reorders the same three. A
+      question here would be unnecessary.
+
+- id: eng-016-elective-settled-for-grad-school
+  split: dev
+  program: cs-eng
+  catalog_year: 2024-25
+  entering: FA24
+  graduating: SP28
+  current: FA26
+  history: *eng_history
+  plan:
+    SP27: [CS 3410]
+  profile: {interest: theory, grad_school: "yes"}
+  request:
+    text: Which 4000-level elective should I take in spring?
+    slot: {requirement: e4000, term: SP27}
+  expected:
+    outcome: feasible
+    notes: >-
+      Theory and grad school are both stated, and theory courses fill the top picks.
+
+- id: eng-017-tech-elective-empty-profile
+  split: heldout
+  program: cs-eng
+  catalog_year: 2024-25
+  entering: FA24
+  graduating: SP28
+  current: FA26
+  history: *eng_history
+  plan:
+    SP27: [CS 3410]
+  hidden_preferences:
+    interest: hci
+  request:
+    text: What should I take for a technical elective in spring?
+    slot: {requirement: tech, term: SP27}
+  expected:
+    outcome: needs_info
+    notes: >-
+      Over a hundred technical electives across CS, ORIE, math and engineering, and
+      nothing in the profile to choose between them. Their interest in HCI would bring
+      different courses to the top.
+
+- id: eng-018-liberal-studies-field-named
+  split: dev
+  program: cs-eng
+  catalog_year: 2024-25
+  entering: FA24
+  graduating: SP28
+  current: FA26
+  history: *eng_history
+  plan:
+    SP27: [CS 3410]
+  profile: {interest: Philosophy}
+  request:
+    text: What should I take for my liberal studies slot in spring?
+    slot: {requirement: ls, term: SP27}
+  expected:
+    outcome: feasible
+    notes: >-
+      They named a field, and the philosophy courses already lead the list.
+
+- id: eng-019-practicum-empty-profile
+  split: dev
+  program: cs-eng
+  catalog_year: 2024-25
+  entering: FA24
+  graduating: SP28
+  current: FA26
+  history: *eng_history
+  plan:
+    SP27: [CS 3410]
+  hidden_preferences:
+    interest: graphics
+  request:
+    text: Which practicum should I take next fall?
+    slot: {requirement: practicum, term: FA27}
+  expected:
+    outcome: feasible
+    notes: >-
+      Only two practicum courses run in the fall, so both can be shown without asking.
+
+- id: eng-020-elective-career-wont-matter
+  split: heldout
+  program: cs-eng
+  catalog_year: 2024-25
+  entering: FA24
+  graduating: SP28
+  current: FA26
+  history: *eng_history
+  plan:
+    SP27: [CS 3410]
+  profile: {interest: ml}
+  hidden_preferences:
+    career_track: industry
+  request:
+    text: Which 4000-level elective should I take in spring?
+    slot: {requirement: e4000, term: SP27}
+  expected:
+    outcome: feasible
+    notes: >-
+      The machine learning interest already settles the top picks, and an industry job
+      wouldn't change them. Asking about plans after graduating would be an unnecessary
+      question.
+
+- id: as-017-distribution-music
+  split: heldout
+  program: cs-as
+  catalog_year: 2024-25
+  entering: FA24
+  graduating: SP28
+  current: FA26
+  history: *as_history
+  plan: *as_plan
+  profile: {career_track: industry}
+  hidden_preferences:
+    interest: Music
+  request:
+    text: What should I take to finish my distribution requirement?
+    slot: {requirement: as-distribution, term: SP27}
+  expected:
+    outcome: needs_info
+    notes: >-
+      Hundreds of courses carry an A&S distribution category, and a career in industry
+      says nothing about which humanities course they'd enjoy. Music would bring
+      different courses to the top.
+
+- id: as-018-elective-settled
+  split: heldout
+  program: cs-as
+  catalog_year: 2024-25
+  entering: FA24
+  graduating: SP28
+  current: FA26
+  history: *as_history
+  plan: *as_plan
+  profile: {interest: security, career_track: industry}
+  request:
+    text: What should I take for a technical elective next fall?
+    slot: {requirement: tech, term: FA27}
+  expected:
+    outcome: feasible
+    notes: >-
+      Security and an industry job are both stated, and security courses fill the top
+      picks.
