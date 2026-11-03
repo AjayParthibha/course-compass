@@ -1,5 +1,5 @@
-"""Global repair and the rebuild baseline on a small catalog where every answer can be
-checked by hand (and one by brute force)."""
+"""Global repair, local-first repair and the rebuild baseline on a small catalog where
+every answer can be checked by hand (and one by brute force)."""
 
 from itertools import product
 
@@ -7,8 +7,9 @@ import pytest
 
 from app.catalog.store import Catalog
 from app.planner.ops import apply_ops
-from app.planner.solver.repair import RequestError, rebuild, repair
+from app.planner.solver.repair import RequestError, neighbourhoods, rebuild, repair
 from app.planner.solver.types import AddWish, RepairRequest
+from app.planner.solver.units import build_units
 from app.planner.validate import validate
 from app.schemas.courses import Course, CourseReq
 from app.schemas.plans import Placement
@@ -311,3 +312,70 @@ def test_a_term_at_12_cant_be_made_lighter_without_saying_so():
     # a cap the student names below 12 is their call
     r = run(plan, RepairRequest(term_caps={"FA26": 9}))
     assert r.status == "solved"
+
+
+# local-first ------------------------------------------------------------------------
+
+REQUESTS = [
+    RepairRequest(),
+    RepairRequest(term_caps={"SP26": 4}),
+    RepairRequest(move={"CS 4410": "FA26"}, term_caps={"FA26": 8}),
+    RepairRequest(remove=["CS 4410"]),
+    RepairRequest(add=[AddWish(course="CS 3200")]),
+    RepairRequest(add=[AddWish(course="CS 3200", term="SP27")]),  # fall only
+    RepairRequest(remove=["CS 2100"]),  # strands CS 3100
+    RepairRequest(graduate_by="FA26"),
+]
+
+
+@pytest.mark.parametrize("request_", REQUESTS)
+def test_local_first_agrees_with_global_and_never_beats_its_minimum(request_):
+    g = run(plan(), request_)
+    lo = run(plan(), request_, strategy="local")
+    assert lo.strategy == "local" and lo.status == g.status
+    if g.status == "solved":
+        assert lo.blocking == 0 and not applied(plan(), lo)[1]
+        assert lo.cost >= g.cost
+        assert lo.free <= g.free
+    else:
+        assert lo.conflicts == g.conflicts and lo.alternatives == g.alternatives
+
+
+def test_local_first_frees_only_the_neighbourhood_of_a_change():
+    p = plan()
+    units = build_units(p, CATALOG, PROGRAM)
+    request = RepairRequest(move={"CS 3100": "SP27"})
+    rings = neighbourhoods(units, p, request, TERMS, CATALOG, 18, {})
+    # CS 3100, the CS 2100 it needs and what's already in Spring ’27; not the econ slots
+    assert rings[0] == {"CS 3100", "CS 2100", "CS 4410"}
+    # the next ring (every term next to those) would free the whole plan, which is the
+    # global repair the caller falls back to anyway
+    assert len(rings) == 1
+
+
+def test_local_first_widens_until_it_finds_a_plan():
+    # SP26 down to 4 credits: CS 2100 has to stay (CS 3100 and CS 4410 need it in time),
+    # so the econ slot leaves, and ring 0 (what sits in SP26) is enough
+    r = run(plan(), RepairRequest(term_caps={"SP26": 4}), strategy="local")
+    assert r.status == "solved" and r.widenings == 0 and r.free < 5
+    # a move that needs room made in a term next door takes a wider ring
+    p = plan() + [place("ECON 3000", "FA26"), place("ECON 3100", "FA26")]
+    request = RepairRequest(move={"CS 4410": "FA26"}, term_caps={"FA26": 11})
+    r = run(p, request, strategy="local")
+    g = run(p, request)
+    assert r.status == g.status == "solved" and r.cost >= g.cost
+
+
+def test_local_first_on_the_brute_force_case_finds_the_minimum():
+    p = [
+        place("CS 1100", "FA25"),
+        place("CS 2100", "SP26"),
+        place("CS 3100", "SP26"),
+        place("CS 4410", "SP26"),
+        place("ECON 3000", "SP26"),
+        place("ECON 3100", "SP26"),
+    ]
+    caps = {"SP26": 7, "FA26": 8}
+    lo = run(p, RepairRequest(term_caps=caps), strategy="local")
+    g = run(p, RepairRequest(term_caps=caps))
+    assert lo.status == "solved" and lo.moved == g.moved

@@ -40,6 +40,9 @@ class Options:
     check_fixed: bool = True
     # put caps and kept requirements behind assumption literals, to explain a conflict
     explain: bool = False
+    # planned units held in their current term (local-first repair frees only the
+    # neighbourhood of a change)
+    pinned: frozenset[str] = frozenset()
 
 
 @dataclass
@@ -136,7 +139,7 @@ class PlanModel:
             # a planned unit with no term yet (a candidate) may go in any future one
             if u.status != "planned" or self.opts.fixed:
                 return []
-        elif self.opts.fixed or u.fixed:
+        elif self.opts.fixed or u.fixed or u.id in self.opts.pinned:
             return [self.index[u.term]]
         options = range(self.now + 1, len(self.terms))
         if self.opts.offerings and u.seasons:

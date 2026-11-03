@@ -28,7 +28,7 @@ class RepairRequest(Schema):
 
 class RepairResult(Schema):
     status: Literal["solved", "infeasible", "timeout"]
-    strategy: Literal["global", "rebuild"]
+    strategy: Literal["global", "rebuild", "local"]
     ops: list[PlanOp] = []  # the change against the current plan, ready for a proposal
     moved: int = 0
     added: int = 0
@@ -47,3 +47,10 @@ class RepairResult(Schema):
     alternatives: list[str] = []
     # an independent validate() of the repaired plan; should always be 0
     blocking: int = 0
+    # planned placements the solver was allowed to move or drop; local-first starts
+    # with the neighbourhood of the change and widens it a ring at a time
+    free: int = 0
+    widenings: int = 0  # local-first only: rings added before a plan was found
+    # the disruption repair minimises: 2 per course or slot added or dropped, 1 per move
+    # or slot filled in place
+    cost: int = 0

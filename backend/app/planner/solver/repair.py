@@ -1,9 +1,13 @@
-"""Global minimum-disruption repair, and the rebuild baseline.
+"""Minimum-disruption repair (global and local-first), and the rebuild baseline.
 
-Both solve the same model; only the cost differs. Repair minimises
+All three solve the same model. Repair minimises
 2 × (courses or slots added + dropped) + 1 × moves, then, among those plans, balances the
 load (lighter-term wishes, the soft 12-credit minimum, the heaviest term). Rebuild leaves
 moves free, so its plan is whatever balances best; its moves are counted afterwards.
+Local-first repair (the proposal's strategy) frees only the neighbourhood of the change
+and keeps the rest of the plan where it is, widening a ring at a time when that can't
+work and falling back to the global repair last, so it never answers "impossible" when
+the global repair would find a plan.
 
 What a repair may do: move any planned course or slot that isn't locked; drop open slots
 (and courses, only when asked); add open slots for filter requirements and long course
@@ -14,6 +18,7 @@ literals, so an impossible request comes back as the short list of things that c
 """
 
 import time
+from collections import defaultdict
 from dataclasses import replace
 from typing import Literal
 
@@ -22,7 +27,7 @@ from ortools.sat.python import cp_model
 from app.catalog.store import Catalog, normalize_code
 from app.planner.audit import audit, needed
 from app.planner.ops import SLOT_CREDITS, OpError, apply_ops, term_label
-from app.planner.solver.explain import explain_conflict
+from app.planner.solver.explain import _prereq_codes, explain_conflict
 from app.planner.solver.model import Options, PlanModel, Result
 from app.planner.solver.types import AddWish, RepairRequest, RepairResult
 from app.planner.solver.units import Unit, build_units
@@ -52,7 +57,7 @@ def repair(
     *,
     max_credits: int = 18,
     term_caps: dict[str, int] | None = None,
-    strategy: Literal["global", "rebuild"] = "global",
+    strategy: Literal["global", "rebuild", "local"] = "global",
     slot_labels: dict[str, str] | None = None,
     time_limit: float = 2.0,
     seed: int = 0,
@@ -60,6 +65,63 @@ def repair(
 ) -> RepairResult:
     """`suggest`: when the request can't be met, also try nearby versions of it and
     return the ones that work as `alternatives`."""
+    args = (placements, terms, current_term, catalog, program, request)
+    opts = dict(
+        max_credits=max_credits,
+        term_caps=term_caps,
+        slot_labels=slot_labels,
+        time_limit=time_limit,
+        seed=seed,
+    )
+    if strategy != "local":
+        return _repair(*args, strategy=strategy, suggest=suggest, **opts)
+    start = time.perf_counter()
+    request = request or RepairRequest()
+    _check(request, {p.id: p for p in placements}, terms, catalog)
+    caps = {**(term_caps or {}), **request.term_caps}
+    units = build_units(placements, catalog, program)
+    movable = {u.id for u in _movable(units, terms)}
+    rings = neighbourhoods(units, placements, request, terms, catalog, max_credits, caps)
+    rings += [movable]  # the last resort: the global repair
+    for widenings, free in enumerate(rings):
+        last = widenings == len(rings) - 1
+        result = _repair(
+            *args,
+            strategy="global",
+            pinned=frozenset(movable - free),
+            # only the global fallback explains a failure and looks for alternatives: a
+            # ring that fails says nothing about whether the request can be met
+            suggest=suggest and last,
+            diagnose=last,
+            **opts,
+        )
+        if result.status == "solved" or last:
+            break
+    result.strategy, result.widenings = "local", widenings
+    result.runtime_ms = _ms(start)
+    return result
+
+
+def _repair(
+    placements: list[Placement],
+    terms: list[str],
+    current_term: str,
+    catalog: Catalog,
+    program: Program,
+    request: RepairRequest | None = None,
+    *,
+    max_credits: int = 18,
+    term_caps: dict[str, int] | None = None,
+    strategy: Literal["global", "rebuild"] = "global",
+    slot_labels: dict[str, str] | None = None,
+    time_limit: float = 2.0,
+    seed: int = 0,
+    suggest: bool = True,
+    pinned: frozenset[str] = frozenset(),
+    diagnose: bool = True,
+) -> RepairResult:
+    """One solve. `pinned` planned placements stay where they are; without `diagnose`
+    a failure comes back without the conflict behind it."""
     start = time.perf_counter()
     request = request or RepairRequest()
     by_id = {p.id: p for p in placements}
@@ -74,6 +136,7 @@ def repair(
     # planned courses and open slots may come out; a course without the student's say-so
     # only behind a "stays" assumption, so a conflict can name the course that's in the way
     optional |= {u.id for u in units if u.status == "planned" and not u.locked}
+    optional -= pinned
     stays = [
         u
         for u in units
@@ -105,6 +168,7 @@ def repair(
             keep_met=frozenset(keep_met),
             check_fixed=False,
             explain=True,
+            pinned=pinned,
         ),
     )
     _request_constraints(model, request, units, avoided, wishes)
@@ -133,6 +197,9 @@ def repair(
             model.m.AddHint(model.x[u.id][t], 1)
 
     first = model.solve(time_limit, seed)
+    free = len({u.id for u in _movable(units, terms)} - pinned)
+    if first.status == "infeasible" and not diagnose:
+        return RepairResult(status="infeasible", strategy=strategy, free=free)
     if first.status == "infeasible":
         conflicts = _smallest_conflict(model, first.core, time_limit, seed)
         reasons = explain_conflict(conflicts, by_id, program, request.term_caps, catalog)
@@ -163,12 +230,13 @@ def repair(
         return RepairResult(
             status="infeasible",
             strategy=strategy,
+            free=free,
             conflicts=reasons,
             alternatives=options,
             runtime_ms=_ms(start),
         )
     if first.status == "unknown":
-        return RepairResult(status="timeout", strategy=strategy, runtime_ms=_ms(start))
+        return RepairResult(status="timeout", strategy=strategy, free=free, runtime_ms=_ms(start))
 
     best = _balance(model, first, request, cost, time_limit, seed)
     filled = [pair for pair, var in fills.items() if best.values.get(var.Name())]
@@ -183,7 +251,9 @@ def repair(
         removed=sum(1 for u in units if u.id in optional and _absent(model, u, best)) - len(filled),
         optimal=first.optimal,
         runtime_ms=0,
+        free=free,
     )
+    result.cost = 2 * (result.added + result.removed) + result.moved + result.replaced
     try:
         repaired = apply_ops(placements, ops, catalog, terms, slot_labels=slot_labels)
         result.blocking = sum(
@@ -204,6 +274,82 @@ def repair(
 
 def rebuild(*args, **kwargs) -> RepairResult:
     return repair(*args, **kwargs, strategy="rebuild")
+
+
+# local-first: the neighbourhood of a change ------------------------------------------
+
+
+def _movable(units: list[Unit], terms: list[str]) -> list[Unit]:
+    """Planned placements a repair may move or drop."""
+    return [u for u in units if u.status == "planned" and not u.locked and u.term in terms]
+
+
+def neighbourhoods(
+    units: list[Unit],
+    placements: list[Placement],
+    request: RepairRequest,
+    terms: list[str],
+    catalog: Catalog,
+    max_credits: int,
+    caps: dict[str, int],
+) -> list[set[str]]:
+    """What local-first repair frees, ring by ring, smallest first. Ring 0 is what the
+    request touches: the courses it names, everything in the terms it names (or that a
+    graduation date cuts off), whatever breaks the rules already, and their direct
+    prerequisites and dependents. Ring 1 adds everything in those terms and the terms on
+    either side; ring 2 the prerequisites and dependents of all of that. A ring that
+    would free everything is the global repair, which the caller tries last anyway."""
+    movable = {u.id: u for u in _movable(units, terms)}
+    by_id = {u.id: u for u in units}
+    by_term: dict[str, set[str]] = defaultdict(set)
+    for u in movable.values():
+        by_term[u.term].add(u.id)
+    needs = {u.id: _prereq_codes(u.prereqs) for u in units}
+
+    def linked(ids: set[str]) -> set[str]:
+        """Each placement's prerequisites in the plan, and the placements needing it."""
+        out = set()
+        for i in ids:
+            u = by_id[i]
+            for v in units:
+                if v.id != i and (needs[v.id] & u.credit_for or needs[i] & v.credit_for):
+                    out.add(v.id)
+        return out
+
+    avoid = {code for c in request.avoid_courses for code in catalog.equivalents(normalize_code(c))}
+    named = {
+        *request.term_caps,
+        *request.lighter_terms,
+        *request.move.values(),
+        *(w.term for w in request.add if w.term),
+    }
+    if request.graduate_by:
+        named |= set(terms[terms.index(request.graduate_by) + 1 :])
+    broken = validate(placements, terms, catalog, max_credits, caps)
+    seeds = {*request.move, *request.remove}
+    seeds |= {u.id for u in movable.values() if u.course in avoid}
+    seeds |= {pid for v in broken if v.blocking for pid in v.placement_ids if pid in by_id}
+    seeds |= {pid for t in named for pid in by_term[t]}
+
+    ring0 = seeds | linked(seeds)
+    touched = named | {by_id[i].term for i in ring0 if by_id[i].term in terms}
+    near = {
+        terms[j]
+        for t in touched
+        for j in range(terms.index(t) - 1, terms.index(t) + 2)
+        if 0 <= j < len(terms)
+    }
+    ring1 = ring0 | {pid for t in near for pid in by_term[t]}
+    ring2 = ring1 | linked(ring1)
+
+    rings: list[set[str]] = []
+    for ring in (ring0, ring1, ring2):
+        ring &= movable.keys()
+        # an empty first ring still gets a try: an add can often go where there's room
+        # without moving anything
+        if ring != movable.keys() and ring not in rings and (ring or not rings):
+            rings.append(ring)
+    return rings
 
 
 # the request ---------------------------------------------------------------------

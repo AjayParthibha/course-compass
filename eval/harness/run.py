@@ -3,11 +3,13 @@
     uv run python -m harness.run --mode validate
     uv run python -m harness.run --mode validate --split heldout
     uv run python -m harness.run --mode repair_global --scenarios advisor_scenarios.yaml
+    uv run python -m harness.run --mode repair_compare
 
     uv run python -m harness.run --mode elicit
 
-Each mode is a function (scenario, catalog, program) -> dict of result columns.
-Add new modes (repair, rebuild, llm_direct, advisor...) to MODES.
+Each mode is a function (scenario, catalog, program) -> dict of result columns. A mode
+returns None for a scenario it doesn't apply to (a repair mode on a scenario with no
+structured request), and the scenario is left out of that run.
 """
 
 import argparse
@@ -36,8 +38,10 @@ ROOT = Path(__file__).resolve().parents[1]
 parse_ops = TypeAdapter(list[PlanOp])
 
 
-def run_validate(s: Scenario, catalog, program) -> dict:
+def run_validate(s: Scenario, catalog, program) -> dict | None:
     """Baseline: apply the requested edits as-is and check the result."""
+    if s.request.slot is not None:
+        return None  # a "what should I take?" question, not an edit
     placements = s.placements(catalog)
     try:
         placements = apply_ops(
@@ -58,8 +62,10 @@ def run_validate(s: Scenario, catalog, program) -> dict:
     }
 
 
-def run_model(s: Scenario, catalog, program) -> dict:
+def run_model(s: Scenario, catalog, program) -> dict | None:
     """The CP-SAT model in check mode on the same edited plan; should match validate."""
+    if s.request.slot is not None:
+        return None
     placements = s.placements(catalog)
     try:
         placements = apply_ops(
@@ -89,31 +95,66 @@ def run_model(s: Scenario, catalog, program) -> dict:
     }
 
 
-def _solve(s: Scenario, catalog, program, strategy: str) -> dict:
-    """The solver alone on the scenario's structured request, starting from the plan
-    onboarding would build (history plus open slots)."""
-    if s.request.constraints is None:
-        return {"predicted": "n/a", "error": "scenario has no request.constraints"}
+def _repair(s: Scenario, catalog, program, strategy: str):
     placements = seed_slots(s.placements(catalog), s.terms, s.current, program, catalog)
-    request = RepairRequest(**s.request.constraints)
-    r = repair(
+    return repair(
         placements,
         s.terms,
         s.current,
         catalog,
         program,
-        request,
+        RepairRequest(**s.request.constraints),
         max_credits=s.max_credits,
         strategy=strategy,
     )
+
+
+def _outcome(r) -> str:
+    return {"solved": "feasible", "infeasible": "infeasible"}.get(r.status, "timeout")
+
+
+def _solve(s: Scenario, catalog, program, strategy: str) -> dict | None:
+    """The solver alone on the scenario's structured request, starting from the plan
+    onboarding would build (history plus open slots)."""
+    if s.request.constraints is None:
+        return None
+    r = _repair(s, catalog, program, strategy)
     return {
-        "predicted": {"solved": "feasible", "infeasible": "infeasible"}.get(r.status, "timeout"),
+        "predicted": _outcome(r),
         "moves": r.moved,
         "changes": r.moved + r.added + r.removed + r.replaced,
+        "cost": r.cost,
+        "free": r.free,
+        "widenings": r.widenings,
         "optimal": r.optimal,
         "blocking_violations": r.blocking,
+        "solver_ms": r.runtime_ms,
         "conflicts": " | ".join(r.conflicts),
     }
+
+
+def run_repair_compare(s: Scenario, catalog, program) -> dict | None:
+    """Local-first, global and rebuild side by side on the same request: the
+    disruption each one causes (cost and changes, against global's proven minimum),
+    how much of the plan each one opened up, how many times local-first widened, and
+    how long each took. "predicted" is local-first's answer."""
+    if s.request.constraints is None:
+        return None
+    out: dict = {}
+    for name in ("local", "global", "rebuild"):
+        r = _repair(s, catalog, program, name)
+        out[f"{name}_outcome"] = _outcome(r)
+        if r.status == "solved":
+            out[f"{name}_cost"] = r.cost
+            out[f"{name}_changes"] = r.moved + r.added + r.removed + r.replaced
+        out[f"{name}_free"] = r.free
+        out[f"{name}_ms"] = r.runtime_ms
+        out[f"{name}_blocking"] = r.blocking
+        if name == "local":
+            out["widenings"] = r.widenings
+    if "local_cost" in out and "global_cost" in out:
+        out["local_matches_global"] = out["local_cost"] == out["global_cost"]
+    return {"predicted": out["local_outcome"], **out}
 
 
 def _elicit(s: Scenario, catalog, program, fixed: bool) -> dict:
@@ -122,7 +163,7 @@ def _elicit(s: Scenario, catalog, program, fixed: bool) -> dict:
     the fixed questionnaire baseline always asks. "feasible" here means it can
     recommend right away, "needs_info" that it asks first."""
     if s.request.slot is None:
-        return {"predicted": "n/a", "error": "scenario has no request.slot"}
+        return None
     req = next((r for r in program.all_requirements() if r.id == s.request.slot.requirement), None)
     if req is None:
         return {"predicted": "n/a", "error": f"no requirement {s.request.slot.requirement}"}
@@ -166,11 +207,15 @@ def run_elicit_fixed(s: Scenario, catalog, program) -> dict:
     return _elicit(s, catalog, program, fixed=True)
 
 
-def run_repair_global(s: Scenario, catalog, program) -> dict:
+def run_repair_global(s: Scenario, catalog, program) -> dict | None:
     return _solve(s, catalog, program, "global")
 
 
-def run_rebuild(s: Scenario, catalog, program) -> dict:
+def run_repair_local(s: Scenario, catalog, program) -> dict | None:
+    return _solve(s, catalog, program, "local")
+
+
+def run_rebuild(s: Scenario, catalog, program) -> dict | None:
     return _solve(s, catalog, program, "rebuild")
 
 
@@ -178,6 +223,8 @@ MODES = {
     "validate": run_validate,
     "model": run_model,
     "repair_global": run_repair_global,
+    "repair_local": run_repair_local,
+    "repair_compare": run_repair_compare,
     "rebuild": run_rebuild,
     "elicit": run_elicit,
     "elicit_fixed": run_elicit_fixed,
@@ -197,6 +244,8 @@ def main():
         program = load_program(s.program, s.catalog_year)
         start = time.perf_counter()
         result = MODES[args.mode](s, catalog, program)
+        if result is None:
+            continue
         rows.append(
             {
                 "scenario": s.id,
