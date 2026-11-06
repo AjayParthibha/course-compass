@@ -13,7 +13,8 @@ one (history plus the starter plan's open slots), so nothing touches real data. 
 advisor stops to ask a question, it gets one "Yes, go ahead." reply. The last proposal
 is then scored independently: blocking violations under the saved settings, whether it
 does what the student asked (the scenario's `request.constraints`), and how many changes
-it makes against the solver's proven minimum.
+it makes against the solver's proven minimum. Every proposal is also checked by the
+independent verifier (eval/verifier), and the two checkers' verdicts are compared.
 """
 
 import os
@@ -55,6 +56,7 @@ from app.requirements.loader import load_program  # noqa: E402
 from app.schemas.plans import AddOp, MoveOp, PlanOp, RemoveOp  # noqa: E402
 from harness.scenario import Scenario, load_scenarios  # noqa: E402
 from harness.summary import summarize  # noqa: E402
+from verifier import verify  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 parse_ops = TypeAdapter(list[PlanOp])
@@ -311,7 +313,16 @@ async def run_one(s: Scenario, mode: str) -> dict:
                 misses = met_request(after, before_by_id, request, s.terms)
                 broke, looks_missing = broken_requirements(before, after, s, program, catalog)
                 changes = count_changes(ops)
+                # the independent verifier on the same plan (eval/verifier)
+                checked = verify(after, s.terms, catalog, program, s.max_credits)
+                was = verify(before, s.terms, catalog, program, s.max_credits)
+                met = {rid for rid, ok in was.requirements.items() if ok}
+                verifier_broke = sorted(met & checked.unmet())
                 row.update(
+                    verifier_blocking=len(checked.blocking),
+                    verifier_broke=" ".join(verifier_broke),
+                    validators_agree=checked.ok == (not blocking)
+                    and set(verifier_broke) <= set(broke),
                     blocking=len(blocking),
                     request_met=not misses,
                     misses="; ".join(misses),

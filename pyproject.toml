@@ -10,4 +10,4 @@ extend-exclude = ["backend/migrations"]
 select = ["E", "F", "I", "B", "UP"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["app", "harness"]
+known-first-party = ["app", "harness", "verifier"]
