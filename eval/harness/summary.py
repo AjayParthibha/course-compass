@@ -11,8 +11,7 @@ import sys
 from collections import defaultdict
 from pathlib import Path
 
-# third-party rates for gpt-5.6-terra (USD per million tokens); confirm on OpenAI's page
-PRICE_INPUT, PRICE_CACHED, PRICE_OUTPUT = 2.00, 0.20, 12.00
+from harness.meta import cost
 
 
 def load(path: Path) -> list[dict]:
@@ -31,13 +30,6 @@ def _num(v) -> float:
 
 def _true(v) -> bool:
     return v is True or v == "True"
-
-
-def cost(rows: list[dict]) -> float:
-    total_in = sum(_num(r.get("input_tokens")) for r in rows)
-    cached = sum(_num(r.get("cached_tokens")) for r in rows)
-    out = sum(_num(r.get("output_tokens")) for r in rows)
-    return ((total_in - cached) * PRICE_INPUT + cached * PRICE_CACHED + out * PRICE_OUTPUT) / 1e6
 
 
 def summarize(rows: list[dict]) -> str:
@@ -83,7 +75,7 @@ def summarize(rows: list[dict]) -> str:
                 f" · {st.median(_num(r['seconds']) for r in m):.1f} s"
                 f" · {total / len(m) / 1000:.1f}k input tokens per request"
                 f" ({cached / total:.0%} cached)"
-                f" · ≈${cost(m):.2f} total"
+                + (f" · ≈${c:.2f} total" if (c := cost(m)) is not None else "")
             )
     lines.append("")
     lines.append("pass rate per scenario:")

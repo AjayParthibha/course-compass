@@ -139,15 +139,36 @@ def _terms(text: str) -> dict[str, tuple[str | None, str | None]]:
     return out
 
 
-def openai_ask(api_key: str, model: str) -> Callable[[str], str]:
+def model_ask(settings) -> Callable[[str], str]:
     """The real model call: one structured response, a short timeout."""
+    if settings.advisor_provider == "anthropic":
+        import anthropic
+
+        claude = anthropic.Anthropic(api_key=settings.anthropic_api_key or None, timeout=20)
+
+        def ask_claude(prompt: str) -> str:
+            res = claude.messages.create(
+                model=settings.model,
+                max_tokens=16000,
+                messages=[{"role": "user", "content": prompt}],
+                output_config={
+                    "effort": "low",
+                    "format": {"type": "json_schema", "schema": SCHEMA},
+                },
+            )
+            if res.stop_reason == "refusal":
+                return '{"lines": []}'
+            return next((b.text for b in res.content if b.type == "text"), '{"lines": []}')
+
+        return ask_claude
+
     import openai
 
-    client = openai.OpenAI(api_key=api_key, timeout=20)
+    client = openai.OpenAI(api_key=settings.openai_api_key, timeout=20)
 
     def ask(prompt: str) -> str:
         res = client.responses.create(
-            model=model,
+            model=settings.model,
             input=prompt,
             text={
                 "format": {"type": "json_schema", "name": "picks", "schema": SCHEMA, "strict": True}

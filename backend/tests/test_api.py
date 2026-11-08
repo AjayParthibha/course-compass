@@ -996,7 +996,7 @@ def test_parse_asks_the_model_about_unread_lines_only_with_a_key(client, auth, m
 
     prompts = []
 
-    def fake_ask(key, model):
+    def fake_ask(settings):
         def ask(prompt):
             prompts.append(prompt)
             return _json.dumps({"lines": [{"line": 0, "codes": ["CS 4780"]}]})
@@ -1004,7 +1004,7 @@ def test_parse_asks_the_model_about_unread_lines_only_with_a_key(client, auth, m
         return ask
 
     monkeypatch.setattr(get_settings(), "openai_api_key", "test-key")
-    monkeypatch.setattr(route, "openai_ask", fake_ask)
+    monkeypatch.setattr(route, "model_ask", fake_ask)
     res = client.post("/api/onboarding/parse", json=body, headers=auth).json()
     assert res["unread"] == []
     guess = res["courses"][-1]

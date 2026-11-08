@@ -1,7 +1,8 @@
 """Run the real advisor on scenarios, with and without the solver tool.
 
-    OPENAI_API_KEY=... uv run python -m harness.advisor
-    OPENAI_API_KEY=... uv run python -m harness.advisor --modes llm_direct --only adv-1
+    uv run python -m harness.advisor                       # the provider in .env
+    uv run python -m harness.advisor --provider anthropic --model claude-opus-5-5
+    uv run python -m harness.advisor --modes llm_direct --only adv-1
 
 Modes:
   llm_direct      today's advisor: the model writes the edits with propose_changes, the
@@ -37,14 +38,13 @@ from pathlib import Path  # noqa: E402
 from types import SimpleNamespace  # noqa: E402
 from unittest.mock import patch  # noqa: E402
 
-import openai  # noqa: E402
 from pydantic import TypeAdapter  # noqa: E402
 from sqlalchemy import select  # noqa: E402
 
 from app import models, services  # noqa: E402
-from app.advisor import loop, prompts, tools  # noqa: E402
+from app.advisor import loop, prompts, providers, tools  # noqa: E402
 from app.catalog.store import get_catalog  # noqa: E402
-from app.config import get_settings  # noqa: E402
+from app.config import Settings, get_settings  # noqa: E402
 from app.models import Base, SessionLocal, engine  # noqa: E402
 from app.planner import initial  # noqa: E402
 from app.planner.audit import audit  # noqa: E402
@@ -54,6 +54,7 @@ from app.planner.solver import Options, PlanModel, RepairRequest, build_units, r
 from app.planner.validate import validate  # noqa: E402
 from app.requirements.loader import load_program  # noqa: E402
 from app.schemas.plans import AddOp, MoveOp, PlanOp, RemoveOp  # noqa: E402
+from harness.meta import run_info  # noqa: E402
 from harness.scenario import Scenario, load_scenarios  # noqa: E402
 from harness.summary import summarize  # noqa: E402
 from verifier import verify  # noqa: E402
@@ -80,6 +81,26 @@ IMPOSSIBLE = re.compile(
 )
 
 
+def add_model_args(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--provider", choices=["openai", "anthropic", "scripted"])
+    parser.add_argument("--model", help="defaults to ADVISOR_MODEL, then the provider's")
+    parser.add_argument("--effort", help="defaults to ADVISOR_EFFORT (medium)")
+
+
+def use_model(args) -> None:
+    """Apply --provider/--model/--effort over the settings, and stop early when the
+    provider has no credentials."""
+    settings = get_settings()
+    if args.provider:
+        settings.advisor_provider = args.provider
+    if args.model:
+        settings.advisor_model = args.model
+    if args.effort:
+        settings.advisor_effort = args.effort
+    if problem := providers.configured(settings):
+        raise SystemExit(problem)
+
+
 def prompt_without_repair(system: str) -> str:
     start = system.index(REPAIR_RULE_START)
     end = system.index("- Placements marked locked")
@@ -89,6 +110,8 @@ def prompt_without_repair(system: str) -> str:
 def make_student(db, s: Scenario) -> models.Student:
     """The student onboarding would create. Slot ids come from the scenario id, so a saved
     proposal's edits can be re-scored later against the same starting plan."""
+    if str(engine.url) == Settings.model_fields["database_url"].default:
+        raise RuntimeError("eval runs need a scratch database; set DATABASE_URL first")
     catalog = get_catalog()
     program = load_program(s.program, s.catalog_year)
     st = models.Student(
@@ -130,17 +153,16 @@ async def says_it_cant(request_text: str, reply: str) -> bool:
     if not reply.strip():
         return False
     try:
-        client = openai.AsyncOpenAI()
-        r = await client.responses.create(
-            model=get_settings().advisor_model,
-            instructions=JUDGE,
-            input=f"Student asked: {request_text}\n\nAdvisor replied: {reply}",
-            reasoning={"effort": "low"},
-            store=False,
+        verdict = await providers.complete(
+            get_settings(), JUDGE, f"Student asked: {request_text}\n\nAdvisor replied: {reply}"
         )
-        return r.output_text.strip().lower().startswith("yes")
-    except openai.OpenAIError:
-        return bool(IMPOSSIBLE.search(reply.strip()))
+    except Exception as e:  # the provider's API error
+        if not loop._api_error(e):
+            raise
+        verdict = ""
+    if verdict.strip():
+        return verdict.strip().lower().startswith("yes")
+    return bool(IMPOSSIBLE.search(reply.strip()))
 
 
 async def converse(db, st, text: str, convo: int | None = None) -> tuple[list, int | None]:
@@ -277,6 +299,7 @@ async def run_one(s: Scenario, mode: str) -> dict:
         row = {
             "scenario": s.id,
             "mode": mode,
+            **run_info(),
             "expected": s.expected.outcome,
             "solver_status": minimum.status,
             "min_changes": minimum.moved + minimum.added + minimum.removed + minimum.replaced
@@ -351,9 +374,8 @@ async def run_one(s: Scenario, mode: str) -> dict:
 async def run_all(
     modes: list[str], scenarios: list[Scenario], progress: Path, repeats: int = 1, first: int = 1
 ) -> list[dict]:
-    """One event loop for the whole run, so the OpenAI client isn't torn down between
-    conversations. Repeats go round all modes in turn, so a slow or flaky stretch of the
-    API hits both modes alike."""
+    """One event loop for the whole run. Repeats go round all modes in turn, so a slow or
+    flaky stretch of the API hits both modes alike."""
     with_repair = prompts.SYSTEM
     repair_tool = tools.REGISTRY["repair_plan"]
     rows = []
@@ -385,9 +407,9 @@ def main():
     parser.add_argument("--repeats", type=int, default=1, help="run everything N times")
     # to finish an interrupted run: number these repeats from N, then merge the files
     parser.add_argument("--first-repeat", type=int, default=1)
+    add_model_args(parser)
     args = parser.parse_args()
-    if not os.environ.get("OPENAI_API_KEY"):
-        raise SystemExit("set OPENAI_API_KEY")
+    use_model(args)
 
     Base.metadata.create_all(engine)
     scenarios = [s for s in load_scenarios(args.scenarios) if not args.only or args.only in s.id]

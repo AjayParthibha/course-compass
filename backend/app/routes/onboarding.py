@@ -4,10 +4,11 @@ import binascii
 from fastapi import APIRouter, HTTPException
 
 from app import models, services
+from app.advisor.providers import configured
 from app.catalog.store import get_catalog
 from app.config import get_settings
 from app.onboarding import parse_history
-from app.onboarding_model import openai_ask, read_unread
+from app.onboarding_model import model_ask, read_unread
 from app.planner.initial import seed_slots
 from app.planner.ops import new_id, next_term, term_index, terms_between
 from app.requirements.loader import PROGRAMS, available_years, get_program, rules_year_for
@@ -61,8 +62,8 @@ def parse(body: ParseRequest, student: CurrentStudent) -> ParseResult:
     catalog = get_catalog()
     courses, unread = parse_history(body.text, catalog)
     settings = get_settings()
-    if unread and settings.openai_api_key:
-        ask = openai_ask(settings.openai_api_key, settings.advisor_model)
+    if unread and settings.advisor_provider != "scripted" and not configured(settings):
+        ask = model_ask(settings)
         guessed, unread = read_unread(body.text, unread, catalog, ask)
         courses += guessed
     return ParseResult(courses=courses, catalog_year=year, unread=unread)

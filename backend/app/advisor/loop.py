@@ -1,18 +1,19 @@
 """One advisor turn: stream the model's reply, run tool calls through MCP, repeat.
 
 Yields the SSE events the chat panel renders. Every model call and tool call is
-logged to agent_events for cost and evaluation numbers.
+logged to agent_events for cost and evaluation numbers. Which model answers is the
+provider's business (providers.py).
 """
 
 import json
 import time
 from collections.abc import AsyncIterator
 
-import openai
 from mcp.client import Client
 from sqlalchemy.orm import Session
 
 from app import models
+from app.advisor import providers
 from app.advisor.mcp_server import build_server
 from app.advisor.prompts import SYSTEM, context_block
 from app.advisor.tools import ToolContext, tool_schemas
@@ -50,123 +51,98 @@ async def run_turn(
 ) -> AsyncIterator:
     settings = get_settings()
     convo = get_conversation(db, student, conversation_id)
-    # each Message row holds Responses API input items
     history = [item for m in convo.messages for item in m.content]
     new_rows = [
         models.Message(
             conversation_id=convo.id, role="user", content=[{"role": "user", "content": user_text}]
         )
     ]
-    items = history + new_rows[0].content
     ui_events: list = []
 
     def emit(event):
         ui_events.append(event)
         return event
 
-    if not settings.openai_api_key:
-        yield emit(ErrorEvent(message="The advisor isn't configured (OPENAI_API_KEY is not set)."))
+    if problem := providers.configured(settings):
+        yield emit(ErrorEvent(message=problem))
         yield DoneEvent(conversation_id=convo.id)
         return
 
-    client = openai.AsyncOpenAI(api_key=settings.openai_api_key)
     ctx = ToolContext(db=db, student=student, conversation_id=convo.id)
-    instructions = SYSTEM + "\n\n" + context_block(db, student, convo.id)
-    tools = tool_schemas()
+    model = providers.chat(settings, SYSTEM, context_block(db, student, convo.id), tool_schemas())
+    model.start(history, user_text)
 
     try:
         async with Client(build_server(ctx)) as mcp:
             for _ in range(settings.max_tool_calls + 1):
                 started = time.monotonic()
-                async with client.responses.stream(
-                    model=settings.advisor_model,
-                    instructions=instructions,
-                    input=items,
-                    tools=tools,
-                    reasoning={"effort": settings.advisor_effort},
-                    store=False,
-                    include=["reasoning.encrypted_content"],
-                ) as stream:
-                    async for event in stream:
-                        if event.type == "response.output_text.delta":
-                            yield emit(TextEvent(delta=event.delta))
-                    final = await stream.get_final_response()
-
-                usage = final.usage
+                async for delta in model.stream():
+                    yield emit(TextEvent(delta=delta))
+                step = model.last
                 db.add(
                     models.AgentEvent(
                         conversation_id=convo.id,
                         kind="llm",
-                        name=final.model,
-                        model=final.model,
-                        input_tokens=usage.input_tokens if usage else None,
-                        output_tokens=usage.output_tokens if usage else None,
-                        cache_read_tokens=usage.input_tokens_details.cached_tokens
-                        if usage
-                        else None,
+                        name=step.model,
+                        model=step.model,
+                        input_tokens=step.input_tokens,
+                        output_tokens=step.output_tokens,
+                        cache_read_tokens=step.cached_tokens,
                         latency_ms=int((time.monotonic() - started) * 1000),
                     )
                 )
-                output = [o.model_dump(mode="json", exclude_none=True) for o in final.output]
-                items += output
-                new_rows.append(
-                    models.Message(conversation_id=convo.id, role="assistant", content=output)
-                )
-
-                refused = any(
-                    c.type == "refusal"
-                    for o in final.output
-                    if o.type == "message"
-                    for c in o.content
-                )
-                if refused:
+                if step.stored:
+                    new_rows.append(
+                        models.Message(
+                            conversation_id=convo.id, role="assistant", content=step.stored
+                        )
+                    )
+                if step.refused:
                     yield emit(ErrorEvent(message="The advisor couldn't help with that request."))
                     break
-                calls = [o for o in final.output if o.type == "function_call"]
-                if not calls:
+                if step.error:
+                    yield emit(ErrorEvent(message=step.error))
+                    break
+                if not step.calls:
                     break
 
                 results = []
-                for call in calls:
-                    try:
-                        args = json.loads(call.arguments or "{}")
-                    except ValueError:
-                        args = {}
-                    yield emit(ToolStartEvent(id=call.call_id, name=call.name, args=args))
+                for call in step.calls:
+                    yield emit(ToolStartEvent(id=call.id, name=call.name, args=call.args))
                     started = time.monotonic()
-                    result = await mcp.call_tool(call.name, args)
+                    result = await mcp.call_tool(call.name, call.args)
                     text, summary = _tool_output(result)
                     db.add(
                         models.AgentEvent(
                             conversation_id=convo.id,
                             kind="tool",
                             name=call.name,
-                            input=args,
+                            input=call.args,
                             summary=summary,
                             latency_ms=int((time.monotonic() - started) * 1000),
                         )
                     )
                     yield emit(
                         ToolEndEvent(
-                            id=call.call_id, name=call.name, summary=summary, ok=not result.is_error
+                            id=call.id, name=call.name, summary=summary, ok=not result.is_error
                         )
                     )
                     for e in ctx.events:
                         yield emit(e)
                     ctx.events.clear()
-                    output = f"Error: {text}" if result.is_error else text
-                    results.append(
-                        {"type": "function_call_output", "call_id": call.call_id, "output": output}
-                    )
+                    results.append((call, text, result.is_error))
 
-                items += results
                 new_rows.append(
-                    models.Message(conversation_id=convo.id, role="tool", content=results)
+                    models.Message(
+                        conversation_id=convo.id, role="tool", content=model.add_results(results)
+                    )
                 )
                 if ctx.end_turn:
                     break
-    except openai.APIError as e:
-        yield emit(ErrorEvent(message=f"The advisor hit an API error: {e.message}"))
+    except Exception as e:  # the provider's API error; anything else is re-raised
+        if not _api_error(e):
+            raise
+        yield emit(ErrorEvent(message=f"The advisor hit an API error: {_message(e)}"))
 
     new_rows[0].events = [TextEvent(delta=user_text).model_dump()]
     if len(new_rows) > 1:
@@ -174,3 +150,12 @@ async def run_turn(
     db.add_all(new_rows)
     db.commit()
     yield DoneEvent(conversation_id=convo.id)
+
+
+def _api_error(e: Exception) -> bool:
+    module = type(e).__module__.split(".")[0]
+    return module in ("openai", "anthropic") and type(e).__name__.endswith("Error")
+
+
+def _message(e: Exception) -> str:
+    return getattr(e, "message", None) or str(e)
