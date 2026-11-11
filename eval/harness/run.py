@@ -216,6 +216,42 @@ MODES = {
 }
 
 
+def run_mode(mode: str, path: Path, split: str | None = None) -> list[dict]:
+    catalog = get_catalog()
+    info = run_info(with_model=False)
+    rows = []
+    for s in load_scenarios(path, split):
+        program = load_program(s.program, s.catalog_year)
+        start = time.perf_counter()
+        result = MODES[mode](s, catalog, program)
+        if result is None:
+            continue
+        rows.append(
+            {
+                "scenario": s.id,
+                "mode": mode,
+                **info,
+                "program": s.program,
+                "split": s.split,
+                "expected": s.expected.outcome,
+                **result,
+                "correct": result.get("predicted") == s.expected.outcome,
+                "runtime_ms": round((time.perf_counter() - start) * 1000, 1),
+            }
+        )
+    return rows
+
+
+def write_csv(rows: list[dict], out: Path) -> Path:
+    out.parent.mkdir(parents=True, exist_ok=True)
+    columns = list(dict.fromkeys(k for row in rows for k in row))
+    with out.open("w", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=columns)
+        writer.writeheader()
+        writer.writerows(rows)
+    return out
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--mode", choices=sorted(MODES), default="validate")
@@ -223,36 +259,9 @@ def main():
     parser.add_argument("--scenarios", type=Path, default=ROOT / "scenarios.yaml")
     args = parser.parse_args()
 
-    catalog = get_catalog()
-    info = run_info(with_model=False)
-    rows = []
-    for s in load_scenarios(args.scenarios, args.split):
-        program = load_program(s.program, s.catalog_year)
-        start = time.perf_counter()
-        result = MODES[args.mode](s, catalog, program)
-        if result is None:
-            continue
-        rows.append(
-            {
-                "scenario": s.id,
-                "mode": args.mode,
-                **info,
-                "expected": s.expected.outcome,
-                **result,
-                "correct": result.get("predicted") == s.expected.outcome,
-                "runtime_ms": round((time.perf_counter() - start) * 1000, 1),
-            }
-        )
-
-    out_dir = ROOT / "results"
-    out_dir.mkdir(exist_ok=True)
-    out = out_dir / f"{datetime.now():%Y%m%d-%H%M%S}-{args.mode}.csv"
-    columns = list(dict.fromkeys(k for row in rows for k in row))
-    with out.open("w", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=columns)
-        writer.writeheader()
-        writer.writerows(rows)
-
+    rows = run_mode(args.mode, args.scenarios, args.split)
+    out = ROOT / "results" / f"{datetime.now():%Y%m%d-%H%M%S}-{args.mode}.csv"
+    write_csv(rows, out)
     correct = sum(r["correct"] for r in rows)
     print(f"{correct}/{len(rows)} correct · wrote {out.relative_to(ROOT.parent)}")
 

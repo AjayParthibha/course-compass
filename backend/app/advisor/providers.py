@@ -302,22 +302,24 @@ Script = Callable[[str, list[tuple[str, object]]], tuple[str, list[tuple[str, di
 
 
 def default_script(user_text: str, results: list[tuple[str, object]]):
-    """Look at the plan, ask the solver to make the heaviest term still to come lighter,
-    and say so. Enough for the browser test to get a real proposal to apply and undo."""
+    """Look at the plan and ask the solver to make a term lighter, heaviest first, until
+    one works; then say what happened. Enough for the browser test to get a real
+    proposal to apply and undo."""
     if not results:
         return "", [("get_plan_state", {})]
-    name, data = results[-1]
-    if name == "get_plan_state":
-        loads: dict[str, int] = {}
-        for p in data["plan"]["placements"]:
-            if p.get("status") == "planned":
-                loads[p["term"]] = loads.get(p["term"], 0) + p["credits"]
-        if not loads:
-            return "Your plan has nothing left to move.", []
-        term = max(loads, key=lambda t: (loads[t], t))
+    loads: dict[str, int] = {}
+    for p in results[0][1]["plan"]["placements"]:
+        if p.get("status") == "planned":
+            loads[p["term"]] = loads.get(p["term"], 0) + p["credits"]
+    terms = sorted(loads, key=lambda t: -loads[t])
+    tried = [data for name, data in results if name == "repair_plan"]
+    if tried and tried[-1].get("status") == "solved":
+        return "Here's a lighter version of that semester. Apply it if it looks right.", []
+    if len(tried) < len(terms):
+        term = terms[len(tried)]
         request = {"lighter_terms": [term]}
         return "", [("repair_plan", {"summary": f"Make {term} lighter", "request": request})]
-    return "Here's a lighter version of that semester. Apply it if it looks right.", []
+    return "I couldn't find a semester that can get lighter without breaking something.", []
 
 
 def default_complete(instructions: str, prompt: str) -> str:
