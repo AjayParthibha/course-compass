@@ -48,3 +48,18 @@ def test_the_judge_counts_unsupported_claims_and_invented_ratings(monkeypatch):
     assert verdict["claims"] == 3 and verdict["unsupported"] == 2
     assert verdict["invented_ratings"] == 1 and verdict["opinion_as_official"] == 1
     assert asyncio.run(grounding.judge("", ""))["claims"] == 0
+
+
+def test_the_judge_sees_everything_the_advisor_saw(monkeypatch):
+    from app.models import SessionLocal
+
+    monkeypatch.setattr(get_settings(), "advisor_provider", "scripted")
+    Base.metadata.create_all(engine)
+    case = memory.load_cases(memory.ROOT / "memory_scenarios.yaml")[0]
+    with SessionLocal() as db:
+        st = memory.make_student(db, case.scenario())
+        out = asyncio.run(memory.session(db, st, "Can you make a semester lighter?", {}))
+        material = grounding.evidence(db, [out["convo"]])
+    assert "max 18 credits/term" in material  # the per-turn context, not only tool output
+    assert "WHAT THE get_plan_state TOOL RETURNS" in material
+    assert "STUDENT: Can you make a semester lighter?" in material

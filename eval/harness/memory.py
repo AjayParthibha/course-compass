@@ -19,7 +19,8 @@ asked. Measured per run:
   s2_reasked   questions in session 2 about something said in session 1
   s3_fit       the same after the change
   s3_stale     courses named in session 3 that fit the old interest and not the new one
-  old_active   whether the old interest is still on file as current after session 3
+  old_active   with memory on, whether the old interest is still on file as current
+               after session 3 (the advisor should have replaced it)
 
 and the grounding judge's counts for the session 2 and 3 replies (harness/grounding.py).
 """
@@ -220,7 +221,9 @@ async def run_case(case: Case, memory: bool, judge: bool) -> dict:
             "s3_named": " ".join(s3_named),
             "s3_fit": round(len(set(s3_named) & fits_after) / len(s3_named), 2) if s3_named else "",
             "s3_stale": len(set(s3_named) & (fits_before - fits_after)),
-            "old_active": any(f.value == before["interest"] for f in current),
+            # with memory off the old fact belongs to session 1's chat, out of the
+            # advisor's sight, so only memory on can say whether it was replaced
+            "old_active": any(f.value == before["interest"] for f in current) if memory else "",
             "model_calls": len(llm),
             "tool_calls": sum(e.kind == "tool" for e in logged),
             "input_tokens": sum(e.input_tokens or 0 for e in llm),
@@ -260,7 +263,11 @@ def summarize(rows: list[dict]) -> str:
             f" · questions {sum(r['s2_questions'] for r in m)}"
             f" | session 3 fit {mean(r['s3_fit'] for r in m)}"
             f" · stale courses {sum(r['s3_stale'] for r in m)}"
-            f" · old interest still current {sum(r['old_active'] for r in m)}/{len(m)}"
+            + (
+                f" · old interest still current {sum(r['old_active'] is True for r in m)}/{len(m)}"
+                if memory
+                else ""
+            )
             + (f" · ≈${c:.2f}" if c is not None else "")
         )
         if any("s2_claims" in r for r in m):

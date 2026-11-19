@@ -1,7 +1,7 @@
 """The model behind the advisor, behind one small interface so the loop doesn't care
 which it is. ADVISOR_PROVIDER picks one:
 
-  openai     OpenAI's Responses API (ADVISOR_MODEL, default gpt-5.6-terra)
+  openai     OpenAI's Responses API (ADVISOR_MODEL, default gpt-6.1-terra)
   anthropic  Claude's Messages API (default claude-opus-5-5)
   scripted   a stand-in that follows a script instead of calling a model, for tests,
              offline eval runs and the end-to-end browser test

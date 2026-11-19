@@ -19,6 +19,8 @@ from sqlalchemy import select
 
 from app import models
 from app.advisor import providers
+from app.advisor.prompts import context_block
+from app.advisor.tools import REGISTRY
 from app.config import get_settings
 
 KINDS = ["course_fact", "rating_or_review", "requirement", "plan", "student_preference", "other"]
@@ -53,28 +55,48 @@ as official information ("presented_as_official"). A claim is supported only if 
 material states it or it follows directly; general knowledge the material doesn't contain \
 is not support. Advice and suggestions are not claims. Reply with JSON only."""
 
-MAX_EVIDENCE = 60_000
+MAX_EVIDENCE = 150_000  # characters; more than that and each tool result is shortened evenly
 
 
 def evidence(db, conversation_ids: list[int]) -> str:
-    """The student's messages and every tool result in these conversations, as text."""
+    """Everything the advisor had in these conversations: what it's told about the
+    student each turn (program, credit limit, profile), what each tool it called
+    promises about its results, the student's messages, and every tool result."""
+    fixed, results = [], []
+    for cid in conversation_ids:
+        convo = db.get(models.Conversation, cid)
+        student = db.get(models.Student, convo.student_id)
+        fixed.append(
+            f"WHAT THE ADVISOR IS TOLD ABOUT THE STUDENT:\n{context_block(db, student, cid)}"
+        )
+    called = db.scalars(
+        select(models.AgentEvent.name).where(
+            models.AgentEvent.conversation_id.in_(conversation_ids),
+            models.AgentEvent.kind == "tool",
+        )
+    ).all()
+    for name in sorted(set(called) & set(REGISTRY)):
+        fixed.append(f"WHAT THE {name} TOOL RETURNS:\n{REGISTRY[name].description}")
     rows = db.scalars(
         select(models.Message)
         .where(models.Message.conversation_id.in_(conversation_ids))
         .order_by(models.Message.id)
     ).all()
-    out = []
     for m in rows:
         for item in m.content:
             if m.role == "user" and isinstance(item.get("content"), str):
-                out.append(f"STUDENT: {item['content']}")
+                fixed.append(f"STUDENT: {item['content']}")
             elif item.get("type") == "function_call_output":  # OpenAI
-                out.append(f"TOOL RESULT: {item['output']}")
+                results.append(item["output"])
             elif item.get("provider") == "anthropic" and item.get("role") == "user":
                 for block in item["content"]:
                     if block.get("type") == "tool_result":
-                        out.append(f"TOOL RESULT: {block.get('content')}")
-    return "\n\n".join(out)[-MAX_EVIDENCE:]
+                        results.append(str(block.get("content")))
+    room = MAX_EVIDENCE - sum(len(f) for f in fixed)
+    if results and sum(len(r) for r in results) > room:
+        each = max(room // len(results), 2_000)
+        results = [r[:each] for r in results]
+    return "\n\n".join(fixed + [f"TOOL RESULT: {r}" for r in results])
 
 
 async def judge(reply: str, material: str) -> dict:
