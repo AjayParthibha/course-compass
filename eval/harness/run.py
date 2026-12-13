@@ -29,6 +29,7 @@ from app.planner.validate import validate
 from app.requirements.loader import load_program
 from app.schemas.plans import PlanOp
 from harness import elicitation
+from harness.meta import run_info
 from harness.scenario import Scenario, load_scenarios
 from verifier import verify
 
@@ -223,6 +224,7 @@ def main():
     args = parser.parse_args()
 
     catalog = get_catalog()
+    info = run_info(with_model=False)
     rows = []
     for s in load_scenarios(args.scenarios, args.split):
         program = load_program(s.program, s.catalog_year)
@@ -234,6 +236,7 @@ def main():
             {
                 "scenario": s.id,
                 "mode": args.mode,
+                **info,
                 "expected": s.expected.outcome,
                 **result,
                 "correct": result.get("predicted") == s.expected.outcome,

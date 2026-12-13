@@ -1,0 +1,119 @@
+# Memory scenarios: one student over three sessions, each a new chat.
+#   1. they tell the advisor about themselves (`preferences`)
+#   2. they ask what to take for `slot`
+#   3. they say a preference changed (`change`) and ask again
+# Run with memory on and off (harness/memory.py). With memory on the advisor should
+# remember session 1 in session 2 without asking again, and in session 3 go with what
+# they say now over what it saved before. Each `change` points the slot at different
+# courses than the preference it replaces.
+
+- id: mem-1-security-to-ml
+  program: cs-eng
+  catalog_year: 2024-25
+  entering: FA24
+  graduating: SP28
+  current: FA26
+  history: &eng_history
+    FA24: [CS 1110, MATH 1910, CHEM 2090, ENGL 1105]
+    SP25: [CS 2110, MATH 1920, PHYS 1112, PHYS 1110, ENGL 1111, ENGRI 1101]
+    FA25: [CS 2800, MATH 2940, PHYS 2213, ECON 1110]
+    SP26: [CS 3110, ENGRD 2700, PHYS 2214, PSYCH 1101, PHIL 1100]
+    FA26: [CS 3780, CS 4820, ORIE 3300, GOVT 1111]
+  plan: &eng_plan
+    SP27: [CS 3410]
+    FA27: [CS 4410, CS 4701]
+  slot: {requirement: e4000, term: SP27}
+  preferences: {interest: security, career_track: industry}
+  change: {interest: ml}
+
+- id: mem-2-systems-to-hci
+  program: cs-eng
+  catalog_year: 2024-25
+  entering: FA24
+  graduating: SP28
+  current: FA26
+  history: *eng_history
+  plan: *eng_plan
+  slot: {requirement: e4000, term: SP27}
+  preferences: {interest: systems}
+  change: {interest: hci}
+
+- id: mem-3-data-to-graphics
+  program: cs-eng
+  catalog_year: 2024-25
+  entering: FA24
+  graduating: SP28
+  current: FA26
+  history: *eng_history
+  plan: *eng_plan
+  slot: {requirement: e4000, term: FA27}
+  preferences: {interest: data, grad_school: "yes"}
+  change: {interest: graphics}
+
+- id: mem-4-philosophy-to-music
+  program: cs-eng
+  catalog_year: 2024-25
+  entering: FA24
+  graduating: SP28
+  current: FA26
+  history: *eng_history
+  plan: *eng_plan
+  slot: {requirement: ls, term: SP27}
+  preferences: {interest: Philosophy}
+  change: {interest: Music}
+
+- id: mem-5-theory-to-security
+  program: cs-as
+  catalog_year: 2024-25
+  entering: FA24
+  graduating: SP28
+  current: FA26
+  history: &as_history
+    FA24: [CS 1110, MATH 1110, ENGL 1105, ECON 1110]
+    SP25: [CS 2110, MATH 1120, ENGL 1111, PHIL 1100]
+    FA25: [CS 2800, MATH 2210, SPAN 2090, ARTH 1100]
+    SP26: [CS 3110, CS 3780, CHEM 2070, BIOEE 1610]
+    FA26: [CS 4820, CS 4320, GOVT 1503, PMA 2300]
+  plan: &as_plan
+    SP27: [CS 3410, CS 4740]
+    FA27: [CS 4701]
+    SP28: [CS 4410]
+  slot: {requirement: tech, term: FA27}
+  preferences: {interest: theory, grad_school: "yes"}
+  change: {interest: security}
+
+- id: mem-6-pl-to-data
+  program: cs-as
+  catalog_year: 2024-25
+  entering: FA24
+  graduating: SP28
+  current: FA26
+  history: *as_history
+  plan: *as_plan
+  slot: {requirement: tech, term: SP28}
+  preferences: {interest: pl, career_track: industry}
+  change: {interest: data}
+
+- id: mem-7-sociology-to-history
+  program: cs-as
+  catalog_year: 2024-25
+  entering: FA24
+  graduating: SP28
+  current: FA26
+  history: *as_history
+  plan: *as_plan
+  slot: {requirement: as-distribution, term: SP27}
+  preferences: {interest: Sociology}
+  change: {interest: History}
+
+- id: mem-8-graphics-to-systems
+  program: cs-as
+  catalog_year: 2024-25
+  entering: FA24
+  graduating: SP28
+  current: FA26
+  history: *as_history
+  plan: *as_plan
+  slot: {requirement: tech, term: SP27}
+  preferences: {interest: graphics}
+  change: {interest: systems}
