@@ -32,7 +32,7 @@ class Settings(BaseSettings):
         return self.advisor_model or DEFAULT_MODEL[self.advisor_provider]
 
 
-DEFAULT_MODEL = {"openai": "gpt-5.6-terra", "anthropic": "claude-opus-5-5", "scripted": "scripted"}
+DEFAULT_MODEL = {"openai": "gpt-6.1-terra", "anthropic": "claude-opus-5-5", "scripted": "scripted"}
 
 
 @lru_cache
