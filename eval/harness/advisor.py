@@ -300,6 +300,8 @@ async def run_one(s: Scenario, mode: str) -> dict:
             "scenario": s.id,
             "mode": mode,
             **run_info(),
+            "program": s.program,
+            "split": s.split,
             "expected": s.expected.outcome,
             "solver_status": minimum.status,
             "min_changes": minimum.moved + minimum.added + minimum.removed + minimum.replaced
@@ -401,6 +403,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--modes", nargs="+", default=["llm_direct", "advisor_repair"])
     parser.add_argument("--scenarios", type=Path, default=ROOT / "advisor_scenarios.yaml")
+    parser.add_argument("--split", choices=["dev", "heldout"])
     parser.add_argument("--only", help="run scenarios whose id contains this")
     parser.add_argument("--limit", type=int, help="run only the first N scenarios")
     parser.add_argument("--ids", nargs="+", help="run only these scenario ids")
@@ -412,7 +415,8 @@ def main():
     use_model(args)
 
     Base.metadata.create_all(engine)
-    scenarios = [s for s in load_scenarios(args.scenarios) if not args.only or args.only in s.id]
+    scenarios = load_scenarios(args.scenarios, args.split)
+    scenarios = [s for s in scenarios if not args.only or args.only in s.id]
     scenarios = scenarios[: args.limit] if args.limit else scenarios
     if args.ids:
         scenarios = [s for s in scenarios if s.id in args.ids]

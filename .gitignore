@@ -13,4 +13,6 @@ web/openapi.json
 *.local
 .DS_Store
 eval/results/
+web/test-results/
+web/playwright-report/
 data/raw/
