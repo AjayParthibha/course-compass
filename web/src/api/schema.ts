@@ -1547,7 +1547,7 @@ export interface components {
              * Strategy
              * @enum {string}
              */
-            strategy: "global" | "rebuild";
+            strategy: "global" | "rebuild" | "local";
             /**
              * Ops
              * @default []
@@ -1608,6 +1608,21 @@ export interface components {
              * @default 0
              */
             blocking: number;
+            /**
+             * Free
+             * @default 0
+             */
+            free: number;
+            /**
+             * Widenings
+             * @default 0
+             */
+            widenings: number;
+            /**
+             * Cost
+             * @default 0
+             */
+            cost: number;
         };
         /**
          * ReplaceOp
