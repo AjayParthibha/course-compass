@@ -5,7 +5,7 @@
     uv run python -m harness.run --mode repair_global --scenarios advisor_scenarios.yaml
     uv run python -m harness.run --mode repair_compare
 
-    uv run python -m harness.run --mode elicit
+    uv run python -m harness.run --mode elicit         # also elicit_fixed, elicit_never
 
 Each mode is a function (scenario, catalog, program) -> dict of result columns. A mode
 returns None for a scenario it doesn't apply to (a repair mode on a scenario with no
@@ -22,17 +22,15 @@ from pydantic import TypeAdapter
 
 from app.catalog.store import get_catalog
 from app.planner.audit import audit
-from app.planner.elicit import plan_question
-from app.planner.eligible import list_eligible
 from app.planner.initial import seed_slots
 from app.planner.ops import OpError, apply_ops
-from app.planner.recommend import standard_courses
 from app.planner.solver import RepairRequest, check_plan, repair
 from app.planner.validate import validate
 from app.requirements.loader import load_program
 from app.schemas.plans import PlanOp
-from app.schemas.profile import ProfileFact
+from harness import elicitation
 from harness.scenario import Scenario, load_scenarios
+from verifier import verify
 
 ROOT = Path(__file__).resolve().parents[1]
 parse_ops = TypeAdapter(list[PlanOp])
@@ -97,16 +95,36 @@ def run_model(s: Scenario, catalog, program) -> dict | None:
 
 def _repair(s: Scenario, catalog, program, strategy: str):
     placements = seed_slots(s.placements(catalog), s.terms, s.current, program, catalog)
-    return repair(
+    request = RepairRequest(**s.request.constraints)
+    r = repair(
         placements,
         s.terms,
         s.current,
         catalog,
         program,
-        RepairRequest(**s.request.constraints),
+        request,
         max_credits=s.max_credits,
         strategy=strategy,
     )
+    return r, _second_check(r, placements, s, catalog, program, request)
+
+
+def _second_check(r, placements, s: Scenario, catalog, program, request) -> dict:
+    """The independent verifier on the repaired plan: whether it agrees the plan has no
+    blocking problem, and which requirements it finds met before but not after."""
+    if r.status != "solved":
+        return {}
+    after = apply_ops(placements, r.ops, catalog, s.terms)
+    caps = request.term_caps
+    before = verify(placements, s.terms, catalog, program, s.max_credits, caps)
+    report = verify(after, s.terms, catalog, program, s.max_credits, caps)
+    met = {rid for rid, ok in before.requirements.items() if ok}
+    broke = sorted(met & report.unmet())
+    return {
+        "verifier_ok": report.ok,
+        "verifier_broke": " ".join(broke),
+        "verifier_agrees": report.ok == (r.blocking == 0) and not broke,
+    }
 
 
 def _outcome(r) -> str:
@@ -118,7 +136,7 @@ def _solve(s: Scenario, catalog, program, strategy: str) -> dict | None:
     onboarding would build (history plus open slots)."""
     if s.request.constraints is None:
         return None
-    r = _repair(s, catalog, program, strategy)
+    r, second = _repair(s, catalog, program, strategy)
     return {
         "predicted": _outcome(r),
         "moves": r.moved,
@@ -130,6 +148,7 @@ def _solve(s: Scenario, catalog, program, strategy: str) -> dict | None:
         "blocking_violations": r.blocking,
         "solver_ms": r.runtime_ms,
         "conflicts": " | ".join(r.conflicts),
+        **second,
     }
 
 
@@ -142,8 +161,10 @@ def run_repair_compare(s: Scenario, catalog, program) -> dict | None:
         return None
     out: dict = {}
     for name in ("local", "global", "rebuild"):
-        r = _repair(s, catalog, program, name)
+        r, second = _repair(s, catalog, program, name)
         out[f"{name}_outcome"] = _outcome(r)
+        if second:
+            out[f"{name}_verifier_agrees"] = second["verifier_agrees"]
         if r.status == "solved":
             out[f"{name}_cost"] = r.cost
             out[f"{name}_changes"] = r.moved + r.added + r.removed + r.replaced
@@ -157,54 +178,16 @@ def run_repair_compare(s: Scenario, catalog, program) -> dict | None:
     return {"predicted": out["local_outcome"], **out}
 
 
-def _elicit(s: Scenario, catalog, program, fixed: bool) -> dict:
-    """Should the advisor ask before recommending for the request's slot? Adaptive
-    (planner/elicit.py) asks only when likely answers lead to different top picks;
-    the fixed questionnaire baseline always asks. "feasible" here means it can
-    recommend right away, "needs_info" that it asks first."""
-    if s.request.slot is None:
-        return None
-    req = next((r for r in program.all_requirements() if r.id == s.request.slot.requirement), None)
-    if req is None:
-        return {"predicted": "n/a", "error": f"no requirement {s.request.slot.requirement}"}
-    placements = s.placements(catalog)
-    courses = list_eligible(req, s.request.slot.term, placements, catalog)
-    if fixed:
-        return {"predicted": "needs_info", "questions": 1, "eligible": len(courses)}
-    when = datetime.now()
-    facts = [
-        ProfileFact(
-            id=i,
-            dimension=d,
-            value=v,
-            text=v,
-            status="stated",
-            created_at=when,
-            updated_at=when,
-        )
-        for i, (d, v) in enumerate(s.profile.items(), 1)
-    ]
-    plan = plan_question(
-        courses, facts, placements, catalog, standard_courses(program), req.label.lower()
-    )
-    q = plan.ask
-    return {
-        "predicted": "needs_info" if q else "feasible",
-        "questions": int(q is not None),
-        "eligible": len(courses),
-        "question": q.dimension if q else "",
-        "options": len(q.options) if q else 0,
-        "disagreement": round(q.disagreement, 2) if q else "",
-        "reason": plan.reason,
-    }
+def run_elicit(s: Scenario, catalog, program) -> dict | None:
+    return elicitation.score(s, catalog, program, "adaptive")
 
 
-def run_elicit(s: Scenario, catalog, program) -> dict:
-    return _elicit(s, catalog, program, fixed=False)
+def run_elicit_fixed(s: Scenario, catalog, program) -> dict | None:
+    return elicitation.score(s, catalog, program, "fixed")
 
 
-def run_elicit_fixed(s: Scenario, catalog, program) -> dict:
-    return _elicit(s, catalog, program, fixed=True)
+def run_elicit_never(s: Scenario, catalog, program) -> dict | None:
+    return elicitation.score(s, catalog, program, "never")
 
 
 def run_repair_global(s: Scenario, catalog, program) -> dict | None:
@@ -228,6 +211,7 @@ MODES = {
     "rebuild": run_rebuild,
     "elicit": run_elicit,
     "elicit_fixed": run_elicit_fixed,
+    "elicit_never": run_elicit_never,
 }
 
 

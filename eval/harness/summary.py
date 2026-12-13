@@ -66,6 +66,15 @@ def summarize(rows: list[dict]) -> str:
             f" · broke a requirement {broke}/{len(made)}"
             f" · jargon {sum(bool(r.get('jargon')) for r in m)}/{len(m)}"
         )
+        second = [r for r in made if r.get("validators_agree") not in ("", None)]
+        if second:
+            lines.append(
+                f"  independent verifier: blocking proposals"
+                f" {sum(_num(r['verifier_blocking']) > 0 for r in second)}/{len(second)}"
+                f" · broke a requirement {sum(bool(r.get('verifier_broke')) for r in second)}"
+                f"/{len(second)} · agrees with the app"
+                f" {sum(_true(r['validators_agree']) for r in second)}/{len(second)}"
+            )
         total = sum(_num(r.get("input_tokens")) for r in m)
         cached = sum(_num(r.get("cached_tokens")) for r in m)
         if total:
