@@ -174,3 +174,47 @@ def test_history_from_another_provider_is_left_out():
     o = providers.OpenAIChat(settings, "s", "c", [])
     o.start(history, "next")
     assert len(o.items) == 3 and all("provider" not in i for i in o.items)
+
+
+# replacing a changed preference ---------------------------------------------------------
+
+
+def test_the_advisor_can_replace_a_preference_that_changed(client, auth, provider, monkeypatch):
+    onboard(client, auth)
+    provider("scripted")
+
+    def script(text, results):
+        saved = [data for name, data in results if name == "update_profile"]
+        if not saved:
+            args = {"dimension": "interest", "value": "security", "text": "Into security"}
+            return "", [("update_profile", args)]
+        if len(saved) == 1:
+            args = {
+                "dimension": "interest",
+                "value": "ml",
+                "text": "Into machine learning now",
+                "replaces": [saved[0]["id"]],
+            }
+            return "", [("update_profile", args)]
+        return "Noted.", []
+
+    monkeypatch.setattr(providers, "SCRIPT", script)
+    events(client, auth, "I've switched from security to machine learning.")
+    facts = client.get("/api/profile", headers=auth).json()["facts"]
+    assert [(f["value"], f["status"]) for f in facts] == [("ml", "stated")]
+
+
+def test_replacing_a_fact_that_isnt_on_file_saves_nothing(client, auth, provider, monkeypatch):
+    onboard(client, auth)
+    provider("scripted")
+
+    def script(text, results):
+        if results:
+            return results[-1][1].get("error", ""), []
+        args = {"dimension": "interest", "value": "ml", "text": "ML", "replaces": [999_999]}
+        return "", [("update_profile", args)]
+
+    monkeypatch.setattr(providers, "SCRIPT", script)
+    out = events(client, auth, "hi")
+    assert "no fact 999999 on file" in "".join(e["delta"] for e in out if e["type"] == "text")
+    assert client.get("/api/profile", headers=auth).json()["facts"] == []

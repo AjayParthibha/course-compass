@@ -238,13 +238,22 @@ def update_profile(
     text: str,
     status: Literal["stated", "inferred", "open"] = "stated",
     evidence: str | None = None,
+    replaces: list[int] = [],  # noqa: B006
 ) -> ToolResult:
     """Record something about the student. Use status "stated" only for things they
     said directly; "inferred" for your own guesses; "open" for questions they asked
     to leave for later. `text` is a short sentence the student will see on their
     profile. Dimensions: career_track, grad_school, work_style, max_heavy_per_term,
-    ls_goal, interest, term_load, note."""
+    ls_goal, interest, term_load, note. When this changes something already on file
+    (they're now into ML rather than security), list the old facts' ids in `replaces`:
+    those stop counting, here and in Explore."""
     st = ctx.student
+    visible = {f.id: f for f in services.visible_facts(ctx.db, st, ctx.conversation_id)}
+    unknown = [i for i in replaces if i not in visible]
+    if unknown:
+        return ToolResult({"error": f"no fact {unknown[0]} on file"}, "nothing saved")
+    for i in replaces:
+        visible[i].status = "superseded"
     row = models.ProfileFact(
         student_id=st.id,
         dimension=dimension,
@@ -260,7 +269,8 @@ def update_profile(
     ctx.db.commit()
     fact = services.fact_schema(row)
     ctx.events.append(ProfileUpdateEvent(fact=fact))
-    return ToolResult(fact.model_dump(mode="json"), f"saved ({status})")
+    summary = f"saved ({status})" + (f", replacing {len(replaces)}" if replaces else "")
+    return ToolResult(fact.model_dump(mode="json"), summary)
 
 
 @tool
